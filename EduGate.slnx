@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EduGate.Api/EduGate.Api.csproj" />
+    <Project Path="src/EduGate.Application/EduGate.Application.csproj" />
+    <Project Path="src/EduGate.Domain/EduGate.Domain.csproj" />
+    <Project Path="src/EduGate.Infrastructure/EduGate.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EduGate.Api.IntegrationTests/EduGate.Api.IntegrationTests.csproj" />
+    <Project Path="tests/EduGate.Application.Tests/EduGate.Application.Tests.csproj" />
+    <Project Path="tests/EduGate.Domain.Tests/EduGate.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
