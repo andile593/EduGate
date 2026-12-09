@@ -9,5 +9,6 @@
     <Project Path="tests/EduGate.Api.IntegrationTests/EduGate.Api.IntegrationTests.csproj" />
     <Project Path="tests/EduGate.Application.Tests/EduGate.Application.Tests.csproj" />
     <Project Path="tests/EduGate.Domain.Tests/EduGate.Domain.Tests.csproj" />
+    <Project Path="tests/EduGate.Infrastructure.Tests/EduGate.Infrastructure.Tests.csproj" />
   </Folder>
 </Solution>
