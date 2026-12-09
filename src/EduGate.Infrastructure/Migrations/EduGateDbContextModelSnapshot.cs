@@ -23,6 +23,39 @@ namespace EduGate.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("EduGate.Domain.Applications.SchoolApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LearnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("SchoolGradeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LearnerId");
+
+                    b.HasIndex("SchoolGradeId", "Status");
+
+                    b.ToTable("Applications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Applications_Status", "[Status] IN ('Draft','Submitted','UnderReview','Accepted','Waitlisted','Rejected','Withdrawn')");
+                        });
+                });
+
             modelBuilder.Entity("EduGate.Domain.Schools.School", b =>
                 {
                     b.Property<Guid>("Id")
@@ -77,6 +110,62 @@ namespace EduGate.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_SchoolGrades_GradeLevel", "[GradeLevel] BETWEEN 0 AND 12");
                         });
+                });
+
+            modelBuilder.Entity("EduGate.Domain.Applications.SchoolApplication", b =>
+                {
+                    b.HasOne("EduGate.Domain.Schools.SchoolGrade", null)
+                        .WithMany()
+                        .HasForeignKey("SchoolGradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsMany("EduGate.Domain.Applications.ApplicationStatusChange", "History", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<Guid>("ActorId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("ApplicationId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTimeOffset>("At")
+                                .HasColumnType("datetimeoffset");
+
+                            b1.Property<string>("From")
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)")
+                                .HasColumnName("FromStatus");
+
+                            b1.Property<string>("Reason")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<string>("To")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)")
+                                .HasColumnName("ToStatus");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ApplicationId");
+
+                            b1.ToTable("ApplicationStatusChanges", null, t =>
+                                {
+                                    t.HasCheckConstraint("CK_ApplicationStatusChanges_To", "[ToStatus] IN ('Draft','Submitted','UnderReview','Accepted','Waitlisted','Rejected','Withdrawn')");
+                                });
+
+                            b1.WithOwner()
+                                .HasForeignKey("ApplicationId");
+                        });
+
+                    b.Navigation("History");
                 });
 
             modelBuilder.Entity("EduGate.Domain.Schools.SchoolGrade", b =>
