@@ -13,3 +13,7 @@ indent_size = 2
 # Test projects: underscores in method names are the convention
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
+
+[src/EduGate.Infrastructure/Migrations/**.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none
