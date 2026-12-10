@@ -2,7 +2,7 @@
 
 > Location-based school discovery and online registration for South Africa.
 
-**Status:** 🚧 In development. Sections marked *(planned)* are designed but not yet built. This README is the source of truth for the design; if the code disagrees, one of them is a bug.
+**Status:** 🚧 In development. Implemented and tested: geometry helpers, application state machine, school and capacity model, EF Core persistence on SQL Server, and the accept-application use case with concurrency protection. Everything else is design only and marked *(planned)*.
 
 ---
 
@@ -80,22 +80,22 @@ flowchart TD
     Application --> Domain[EduGate.Domain]
 ```
 
-**Rule:** `Application` never references `Infrastructure`. `Domain` has exactly one external dependency, **NetTopologySuite**, for geometry types. It contains no spatial *logic*: spatial evaluation is a port (`ICatchmentEvaluator`) implemented in Infrastructure against SQL Server, so discovery and assessment use the same engine.
+**Rule:** `Application` defines interfaces such as `IAdmissionsStore` which `Infrastructure` implements. `Domain` has exactly one external dependency, **NetTopologySuite**, for geometry types. It contains no spatial *logic*: spatial evaluation is a port (`ICatchmentEvaluator`) implemented in Infrastructure against SQL Server, so discovery and assessment use the same engine.
 
 ## 6. Technology choices
 
 | Concern | Choice | Why |
 |---|---|---|
-| Runtime | .NET 8 (LTS) | Stable, widely used in enterprise |
+| Runtime | .NET 10 (LTS) | Stable, widely used in enterprise |
 | API | ASP.NET Core Web API | Industry-standard .NET backend |
 | Database | SQL Server | Dominant in SA enterprise; native `geography` type |
 | ORM | EF Core + NetTopologySuite | Spatial queries via `IsWithinDistance` |
 | Auth | ASP.NET Identity + JWT + refresh tokens | Standard, with rotation and reuse detection |
-| Use cases | MediatR (CQRS) | One handler per use case, testable in isolation |
+| Use cases | Plain handler classes | One class per use case, returning a typed outcome. MediatR moved to a commercial licence, and handlers are simple enough not to need it |
 | Validation | FluentValidation | Validation separated from domain logic |
 | Errors | ProblemDetails (RFC 7807) | Consistent error contract |
 | Logging | Serilog | Structured logs |
-| Tests | xUnit, FluentAssertions, Testcontainers | Real DB in integration tests |
+| Tests | xUnit, xUnit assertions, Testcontainers | Real DB in integration tests |
 | Jobs | Hangfire *(planned)* | Notifications and retention cleanup |
 | Client | .NET MAUI (Android) *(planned)* | Same language end to end |
 | CI/CD | GitHub Actions, Docker *(planned)* | Build, test, and image on every PR |
@@ -108,15 +108,16 @@ erDiagram
     USER ||--o{ SCHOOL_STAFF : "is"
     SCHOOL ||--o{ SCHOOL_STAFF : "employs"
     SCHOOL ||--o{ SCHOOL_GRADE : "offers"
-    LEARNER ||--o{ APPLICATION : "subject of"
-    SCHOOL_GRADE ||--o{ APPLICATION : "applied to"
-    APPLICATION ||--o{ APPLICATION_STATUS_HISTORY : "records"
-    APPLICATION ||--o{ APPLICATION_DOCUMENT : "has"
+    LEARNER ||--o{ SchoolApplication : "subject of"
+    SCHOOL_GRADE ||--o{ SchoolApplication : "applied to"
+    SchoolApplication ||--o{ APPLICATION_STATUS_HISTORY : "records"
+    SchoolApplication ||--o{ APPLICATION_DOCUMENT : "has"
     USER ||--o{ REFRESH_TOKEN : "owns"
     USER ||--o{ CONSENT_RECORD : "gives"
     SCHOOL ||--o{ CATCHMENT_ZONE : "defines (versioned)"
-    APPLICATION }o--o| CATCHMENT_ZONE : "assessed against"
+    SchoolApplication }o--o| CATCHMENT_ZONE : "assessed against"
 ```
+`Named SchoolApplication to avoid clashing with the EduGate.Application namespace`
 
 | Entity | Notes |
 |---|---|
@@ -243,21 +244,23 @@ dotnet run --project src/EduGate.Api
 
 ## 13. Roadmap
 
-- [ ] Solution scaffold and CI
+- [x] Solution scaffold and CI
+- [x] Geometry helpers with orientation normalisation
+- [x] Application state machine with exhaustive transition tests
+- [x] School and grade model with strict capacity
+- [x] EF Core persistence, migrations, spatial index, check constraints
+- [x] Optimistic concurrency, proven by a Testcontainers race test
+- [x] Persisted applications and status history
+- [x] Accept-application use case
 - [ ] Identity, JWT, refresh-token rotation
-- [ ] School and grade management
-- [ ] Catchment zones: versioning, validation, approval workflow
-- [ ] Catchment assessment at submission and residence verification
+- [ ] Resource-based authorization and tenant isolation
 - [ ] Learner profiles and consent
-- [ ] Application state machine and history
-- [ ] Location search (spatial index)
-- [ ] Capacity and concurrency control
+- [ ] Catchment zones and assessment
+- [ ] Location search
 - [ ] Document uploads
-- [ ] Notifications (background jobs)
-- [ ] Audit logging and retention
+- [ ] Notifications
 - [ ] MAUI Android client
 - [ ] Azure deployment
-- [ ] Blazor admin dashboard
 
 ## 14. Author
 
