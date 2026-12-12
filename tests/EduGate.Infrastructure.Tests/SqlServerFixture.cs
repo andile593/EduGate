@@ -27,4 +27,5 @@ public sealed class SqlServerFixture : IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await _container.DisposeAsync();
+    public string ConnectionString => _container.GetConnectionString();
 }

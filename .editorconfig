@@ -17,3 +17,6 @@ dotnet_diagnostic.CA1707.severity = none
 [src/EduGate.Infrastructure/Migrations/**.cs]
 generated_code = true
 dotnet_analyzer_diagnostic.severity = none
+
+[src/EduGate.Api/**.cs]
+dotnet_diagnostic.CA1515.severity = none

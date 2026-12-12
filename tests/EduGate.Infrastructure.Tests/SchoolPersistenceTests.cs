@@ -3,7 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EduGate.Infrastructure.Tests;
 
-public class SchoolPersistenceTests(SqlServerFixture fixture) : IClassFixture<SqlServerFixture>
+[Collection(SqlServerTestGroup.Name)]
+public class SchoolPersistenceTests(SqlServerFixture fixture)
 {
     private async Task<(Guid SchoolId, Guid GradeId)> SeedAsync(int capacity)
     {
