@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EduGate.Infrastructure.Tests;
 
-public class ApplicationPersistenceTests(SqlServerFixture fixture) : IClassFixture<SqlServerFixture>
+[Collection(SqlServerTestGroup.Name)]
+public class ApplicationPersistenceTests(SqlServerFixture fixture)
 {
     private static readonly Guid Actor = Guid.NewGuid();
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 9, 0, 0, TimeSpan.Zero);
