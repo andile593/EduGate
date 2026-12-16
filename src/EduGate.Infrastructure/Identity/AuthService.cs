@@ -1,11 +1,17 @@
 using EduGate.Application.Auth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
+using EduGate.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace EduGate.Infrastructure.Identity;
 
-public sealed class AuthService(UserManager<ApplicationUser> users, JwtTokenService tokens) : IAuthService
+public sealed class AuthService(
+    UserManager<ApplicationUser> users,
+    JwtTokenService tokens,
+    EduGateDbContext db,
+    JwtOptions jwt,
+    TimeProvider clock) : IAuthService
 {
     public async Task<RegisterResult> RegisterApplicantAsync(RegisterApplicantCommand command)
     {
@@ -60,6 +66,84 @@ public sealed class AuthService(UserManager<ApplicationUser> users, JwtTokenServ
 
         var roles = await users.GetRolesAsync(user);
         var (token, expiresAt) = tokens.Create(user, roles);
-        return new LoginResult(true, token, expiresAt);
+        var refresh = await IssueRefreshTokenAsync(user.Id, Guid.NewGuid());
+        return new LoginResult(true, token, expiresAt, refresh);
+    }
+
+    private async Task<string> IssueRefreshTokenAsync(Guid userId, Guid familyId)
+    {
+        var (raw, _) = AddRefreshToken(userId, familyId);
+        await db.SaveChangesAsync();
+        return raw;
+    }
+
+    // Adds the row to the context without saving, so callers can control the transaction.
+    private (string Raw, RefreshToken Row) AddRefreshToken(Guid userId, Guid familyId)
+    {
+        var now = clock.GetUtcNow();
+        var raw = RefreshTokenHasher.NewRawToken();
+        var row = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            FamilyId = familyId,
+            TokenHash = RefreshTokenHasher.Hash(raw),
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(jwt.RefreshTokenDays),
+        };
+        db.RefreshTokens.Add(row);
+        return (raw, row);
+    }
+
+    public async Task<RefreshResult> RefreshAsync(RefreshCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var hash = RefreshTokenHasher.Hash(command.RefreshToken);
+        var now = clock.GetUtcNow();
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+
+        // The WHERE clause is the check, so only one caller can win this row.
+        var consumed = await db.RefreshTokens
+            .Where(t => t.TokenHash == hash
+                && t.UsedAt == null
+                && t.RevokedAt == null
+                && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now));
+
+        if (consumed == 0)
+        {
+            var existing = await db.RefreshTokens.AsNoTracking()
+                .SingleOrDefaultAsync(t => t.TokenHash == hash);
+
+            if (existing is { UsedAt: not null, RevokedAt: null })
+            {
+                // Reuse: a token that was already exchanged has come back. Burn the family.
+                await db.RefreshTokens
+                    .Where(t => t.FamilyId == existing.FamilyId && t.RevokedAt == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+            }
+
+            await tx.CommitAsync();
+            return RefreshResult.Invalid;
+        }
+
+        var old = await db.RefreshTokens.SingleAsync(t => t.TokenHash == hash);
+        var user = await users.FindByIdAsync(old.UserId.ToString());
+        if (user is null || await users.IsLockedOutAsync(user))
+        {
+            await tx.RollbackAsync();
+            return RefreshResult.Invalid;
+        }
+
+        var roles = await users.GetRolesAsync(user);
+        var (access, expiresAt) = tokens.Create(user, roles);
+        var (raw, replacement) = AddRefreshToken(user.Id, old.FamilyId);
+        old.ReplacedByTokenId = replacement.Id;
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return new RefreshResult(RefreshOutcome.Succeeded, access, expiresAt, raw);
     }
 }
