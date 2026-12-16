@@ -15,6 +15,7 @@ public sealed class EduGateDbContext(DbContextOptions<EduGateDbContext> options)
     public DbSet<SchoolGrade> SchoolGrades => Set<SchoolGrade>();
 
     public DbSet<SchoolApplication> Applications => Set<SchoolApplication>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
