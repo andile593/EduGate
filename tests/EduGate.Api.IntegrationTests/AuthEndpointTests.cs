@@ -8,7 +8,7 @@ public sealed class AuthEndpointTests(ApiFixture fixture) : IClassFixture<ApiFix
 {
     private const string Password = "correct horse battery";
 
-    private sealed record LoginBody(string AccessToken, DateTimeOffset ExpiresAt);
+    private sealed record LoginBody(string AccessToken, DateTimeOffset ExpiresAt, string RefreshToken);
 
     private sealed record MeBody(string UserId, string[] Roles);
 
@@ -17,6 +17,7 @@ public sealed class AuthEndpointTests(ApiFixture fixture) : IClassFixture<ApiFix
     private static readonly Uri RegisterUri = new("/auth/register", UriKind.Relative);
     private static readonly Uri LoginUri = new("/auth/login", UriKind.Relative);
     private static readonly Uri MeUri = new("/auth/me", UriKind.Relative);
+    private static readonly Uri RefreshUri = new("/auth/refresh", UriKind.Relative);
 
     [Fact]
     public async Task Register_login_and_me_round_trip_with_a_real_token()
@@ -75,5 +76,29 @@ public sealed class AuthEndpointTests(ApiFixture fixture) : IClassFixture<ApiFix
 
         Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, unknown.StatusCode);
+    }
+    [Fact]
+    public async Task Refresh_returns_a_new_pair_and_a_replayed_token_gets_401()
+    {
+        using var client = fixture.CreateClient();
+        var email = NewEmail();
+        using var registered = await client.PostAsJsonAsync(RegisterUri, new { email, password = Password });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+
+        using var login = await client.PostAsJsonAsync(LoginUri, new { email, password = Password });
+        var first = await login.Content.ReadFromJsonAsync<LoginBody>();
+        Assert.NotNull(first);
+
+        using var refreshed = await client.PostAsJsonAsync(RefreshUri, new { refreshToken = first.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var second = await refreshed.Content.ReadFromJsonAsync<LoginBody>();
+        Assert.NotNull(second);
+        Assert.NotEqual(first.RefreshToken, second.RefreshToken);
+
+        using var replay = await client.PostAsJsonAsync(RefreshUri, new { refreshToken = first.RefreshToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+
+        using var garbage = await client.PostAsJsonAsync(RefreshUri, new { refreshToken = "not-a-real-token" });
+        Assert.Equal(HttpStatusCode.Unauthorized, garbage.StatusCode);
     }
 }

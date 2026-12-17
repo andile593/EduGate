@@ -12,8 +12,9 @@ public sealed record RegisterRequest(
 public sealed record LoginRequest(
     [Required, StringLength(254)] string Email,
     [Required, StringLength(128)] string Password);
+public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, string RefreshToken);
 
-public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt);
+public sealed record RefreshRequest([Required, StringLength(256)] string RefreshToken);
 
 [ApiController]
 [Route("auth")]
@@ -47,7 +48,7 @@ public sealed class AuthController(IAuthService auth) : ControllerBase
 
         // One answer for unknown email, wrong password and locked account.
         return result.Succeeded
-            ? Ok(new LoginResponse(result.AccessToken!, result.ExpiresAt!.Value))
+            ? Ok(new LoginResponse(result.AccessToken!, result.ExpiresAt!.Value, result.RefreshToken!))
             : Unauthorized();
     }
 
@@ -58,4 +59,19 @@ public sealed class AuthController(IAuthService auth) : ControllerBase
         UserId = User.FindFirst("sub")?.Value,
         Roles = User.FindAll("role").Select(c => c.Value).ToArray()
     });
+
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Refresh(RefreshRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await auth.RefreshAsync(new RefreshCommand(request.RefreshToken));
+
+        // One answer for unknown, expired, used and revoked tokens.
+        return result.Outcome == RefreshOutcome.Succeeded
+            ? Ok(new LoginResponse(result.AccessToken!, result.ExpiresAt!.Value, result.RefreshToken!))
+            : Unauthorized();
+    }
+
 }
