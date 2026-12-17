@@ -18,6 +18,7 @@ public sealed class AuthEndpointTests(ApiFixture fixture) : IClassFixture<ApiFix
     private static readonly Uri LoginUri = new("/auth/login", UriKind.Relative);
     private static readonly Uri MeUri = new("/auth/me", UriKind.Relative);
     private static readonly Uri RefreshUri = new("/auth/refresh", UriKind.Relative);
+    private static readonly Uri LogoutUri = new("/auth/logout", UriKind.Relative);
 
     [Fact]
     public async Task Register_login_and_me_round_trip_with_a_real_token()
@@ -100,5 +101,26 @@ public sealed class AuthEndpointTests(ApiFixture fixture) : IClassFixture<ApiFix
 
         using var garbage = await client.PostAsJsonAsync(RefreshUri, new { refreshToken = "not-a-real-token" });
         Assert.Equal(HttpStatusCode.Unauthorized, garbage.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_returns_204_even_for_an_unknown_token_and_kills_the_session()
+    {
+        using var client = fixture.CreateClient();
+        var email = NewEmail();
+        using var registered = await client.PostAsJsonAsync(RegisterUri, new { email, password = Password });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        using var login = await client.PostAsJsonAsync(LoginUri, new { email, password = Password });
+        var body = await login.Content.ReadFromJsonAsync<LoginBody>();
+        Assert.NotNull(body);
+
+        using var unknown = await client.PostAsJsonAsync(LogoutUri, new { refreshToken = "not-a-real-token" });
+        Assert.Equal(HttpStatusCode.NoContent, unknown.StatusCode);
+
+        using var real = await client.PostAsJsonAsync(LogoutUri, new { refreshToken = body.RefreshToken });
+        Assert.Equal(HttpStatusCode.NoContent, real.StatusCode);
+
+        using var refresh = await client.PostAsJsonAsync(RefreshUri, new { refreshToken = body.RefreshToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
     }
 }

@@ -146,4 +146,19 @@ public sealed class AuthService(
 
         return new RefreshResult(RefreshOutcome.Succeeded, access, expiresAt, raw);
     }
+
+    public async Task LogoutAsync(LogoutCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var hash = RefreshTokenHasher.Hash(command.RefreshToken);
+        var now = clock.GetUtcNow();
+
+        // One statement: find the family of the presented token and revoke what is still live.
+        // Unknown tokens revoke nothing, and the caller learns nothing either way.
+        await db.RefreshTokens
+            .Where(t => t.RevokedAt == null
+                && db.RefreshTokens.Any(p => p.TokenHash == hash && p.FamilyId == t.FamilyId))
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+    }
 }
