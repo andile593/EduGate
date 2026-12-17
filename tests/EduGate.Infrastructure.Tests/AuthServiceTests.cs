@@ -45,15 +45,22 @@ public sealed class AuthServiceTests : IDisposable
 
     private Task<RegisterResult> RegisterAsync(string email, string password = Password) =>
         InScopeAsync(s => s.GetRequiredService<IAuthService>()
-            .RegisterApplicantAsync(new RegisterApplicantCommand(email, password)));
+        .RegisterApplicantAsync(new RegisterApplicantCommand(email, password)));
 
     private Task<LoginResult> LoginAsync(string email, string password = Password) =>
         InScopeAsync(s => s.GetRequiredService<IAuthService>()
-            .LoginAsync(new LoginCommand(email, password)));
+        .LoginAsync(new LoginCommand(email, password)));
 
     private Task<RefreshResult> RefreshAsync(string token) =>
-    InScopeAsync(s => s.GetRequiredService<IAuthService>()
+        InScopeAsync(s => s.GetRequiredService<IAuthService>()
         .RefreshAsync(new RefreshCommand(token)));
+
+    private Task<int> LogoutAsync(string token) =>
+        InScopeAsync(async s =>
+        {
+            await s.GetRequiredService<IAuthService>().LogoutAsync(new LogoutCommand(token));
+            return 0;
+        });
 
     private Task<List<RefreshToken>> TokensForAsync(string email) =>
         InScopeAsync(async s =>
@@ -246,5 +253,34 @@ public sealed class AuthServiceTests : IDisposable
         Assert.All(await TokensForAsync(email), r => Assert.NotNull(r.RevokedAt));
     }
 
+    [Fact]
+    public async Task Logout_revokes_the_whole_family_so_the_current_token_stops_working()
+    {
+        var email = NewEmail();
+        Assert.True((await RegisterAsync(email)).Succeeded);
+        var login = await LoginAsync(email);
+        var refreshed = await RefreshAsync(login.RefreshToken!);
+        Assert.Equal(RefreshOutcome.Succeeded, refreshed.Outcome);
+
+        await LogoutAsync(refreshed.RefreshToken!);
+
+        Assert.All(await TokensForAsync(email), r => Assert.NotNull(r.RevokedAt));
+        var after = await RefreshAsync(refreshed.RefreshToken!);
+        Assert.Equal(RefreshOutcome.Invalid, after.Outcome);
+    }
+
+    [Fact]
+    public async Task Logout_leaves_other_families_for_the_same_user_alone()
+    {
+        var email = NewEmail();
+        Assert.True((await RegisterAsync(email)).Succeeded);
+        var school = await LoginAsync(email);
+        var phone = await LoginAsync(email);
+
+        await LogoutAsync(school.RefreshToken!);
+
+        var stillWorks = await RefreshAsync(phone.RefreshToken!);
+        Assert.Equal(RefreshOutcome.Succeeded, stillWorks.Outcome);
+    }
 }
 

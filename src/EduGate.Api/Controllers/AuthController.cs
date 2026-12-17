@@ -12,9 +12,12 @@ public sealed record RegisterRequest(
 public sealed record LoginRequest(
     [Required, StringLength(254)] string Email,
     [Required, StringLength(128)] string Password);
+
 public sealed record LoginResponse(string AccessToken, DateTimeOffset ExpiresAt, string RefreshToken);
 
 public sealed record RefreshRequest([Required, StringLength(256)] string RefreshToken);
+
+public sealed record LogoutRequest([Required, StringLength(256)] string RefreshToken);
 
 [ApiController]
 [Route("auth")]
@@ -72,6 +75,16 @@ public sealed class AuthController(IAuthService auth) : ControllerBase
         return result.Outcome == RefreshOutcome.Succeeded
             ? Ok(new LoginResponse(result.AccessToken!, result.ExpiresAt!.Value, result.RefreshToken!))
             : Unauthorized();
+    }
+
+    [HttpPost("logout")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Logout(LogoutRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await auth.LogoutAsync(new LogoutCommand(request.RefreshToken));
+        return NoContent();
     }
 
 }
