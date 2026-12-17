@@ -4,6 +4,8 @@ using EduGate.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
+using EduGate.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace EduGate.Infrastructure.Tests;
 
@@ -48,6 +50,21 @@ public sealed class AuthServiceTests : IDisposable
     private Task<LoginResult> LoginAsync(string email, string password = Password) =>
         InScopeAsync(s => s.GetRequiredService<IAuthService>()
             .LoginAsync(new LoginCommand(email, password)));
+
+    private Task<RefreshResult> RefreshAsync(string token) =>
+    InScopeAsync(s => s.GetRequiredService<IAuthService>()
+        .RefreshAsync(new RefreshCommand(token)));
+
+    private Task<List<RefreshToken>> TokensForAsync(string email) =>
+        InScopeAsync(async s =>
+        {
+            var user = await s.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(email);
+            Assert.NotNull(user);
+            return await s.GetRequiredService<EduGateDbContext>().RefreshTokens
+                .AsNoTracking()
+                .Where(t => t.UserId == user.Id)
+                .ToListAsync();
+        });
 
     [Fact]
     public async Task A_registered_applicant_can_log_in_and_gets_the_role_claim()
@@ -149,6 +166,84 @@ public sealed class AuthServiceTests : IDisposable
 
         Assert.False(sixthAttempt.Succeeded);
 
+    }
+
+    [Fact]
+    public async Task A_valid_refresh_token_is_exchanged_for_a_new_pair_in_the_same_family()
+    {
+        var email = NewEmail();
+        Assert.True((await RegisterAsync(email)).Succeeded);
+        var login = await LoginAsync(email);
+
+        var refreshed = await RefreshAsync(login.RefreshToken!);
+
+        Assert.Equal(RefreshOutcome.Succeeded, refreshed.Outcome);
+        Assert.False(string.IsNullOrWhiteSpace(refreshed.AccessToken));
+        Assert.NotEqual(login.RefreshToken, refreshed.RefreshToken);
+
+        var rows = await TokensForAsync(email);
+        Assert.Equal(2, rows.Count);
+        Assert.Single(rows.Select(r => r.FamilyId).Distinct());
+        var used = Assert.Single(rows, r => r.UsedAt is not null);
+        var current = Assert.Single(rows, r => r.UsedAt is null);
+        Assert.Equal(current.Id, used.ReplacedByTokenId);
+    }
+
+    [Fact]
+    public async Task Reusing_an_exchanged_token_revokes_the_whole_family()
+    {
+        var email = NewEmail();
+        Assert.True((await RegisterAsync(email)).Succeeded);
+        var login = await LoginAsync(email);
+        var first = await RefreshAsync(login.RefreshToken!);
+        Assert.Equal(RefreshOutcome.Succeeded, first.Outcome);
+
+        var replay = await RefreshAsync(login.RefreshToken!);
+
+        Assert.Equal(RefreshOutcome.Invalid, replay.Outcome);
+        Assert.All(await TokensForAsync(email), r => Assert.NotNull(r.RevokedAt));
+        var afterwards = await RefreshAsync(first.RefreshToken!);
+        Assert.Equal(RefreshOutcome.Invalid, afterwards.Outcome);
+    }
+
+    [Fact]
+    public async Task An_expired_refresh_token_is_rejected()
+    {
+        var email = NewEmail();
+        Assert.True((await RegisterAsync(email)).Succeeded);
+        var login = await LoginAsync(email);
+
+        await InScopeAsync(async s =>
+        {
+            var user = await s.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(email);
+            Assert.NotNull(user);
+            return await s.GetRequiredService<EduGateDbContext>().RefreshTokens
+                .Where(t => t.UserId == user.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.ExpiresAt, DateTimeOffset.UtcNow.AddDays(-1)));
+        });
+
+        var result = await RefreshAsync(login.RefreshToken!);
+
+        Assert.Equal(RefreshOutcome.Invalid, result.Outcome);
+    }
+
+    [Fact]
+    public async Task Two_concurrent_refreshes_with_the_same_token_produce_one_winner()
+    {
+        var email = NewEmail();
+        Assert.True((await RegisterAsync(email)).Succeeded);
+        var login = await LoginAsync(email);
+
+        var results = await Task.WhenAll(
+            RefreshAsync(login.RefreshToken!),
+            RefreshAsync(login.RefreshToken!));
+
+        Assert.Single(results, r => r.Outcome == RefreshOutcome.Succeeded);
+        Assert.Single(results, r => r.Outcome == RefreshOutcome.Invalid);
+
+        // Current behaviour: the loser sees a used token and burns the family,
+        // including the winner's new token. A grace window would change this.
+        Assert.All(await TokensForAsync(email), r => Assert.NotNull(r.RevokedAt));
     }
 
 }
